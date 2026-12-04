@@ -279,11 +279,40 @@ function ring(x,y,z){const [px,py]=P(x,y,z||0);const r=mk('ring');r.style.left=p
 function float(x,y,z,t,col){const [px,py]=P(x,y,z);const f=mk('float');f.textContent=t;f.style.left=px+'px';f.style.top=py+'px';if(col)f.style.color=col;setTimeout(()=>f.remove(),1300)}
 function heartsAt(x,y,z){const [px,py]=P(x,y,z);for(let k=0;k<3;k++){const h=mk('heartf','<svg width="26" height="24" viewBox="-14 -16 28 24"><path d="M0,6 C-14,-4 -10,-16 0,-9 C10,-16 14,-4 0,6Z" fill="#F48FA8" stroke="#74504C" stroke-width="2"/></svg>');h.style.left=(px-13+(k-1)*24)+'px';h.style.top=(py-20-k*8)+'px';h.style.animationDelay=k*.15+'s';setTimeout(()=>h.remove(),1900)}}
 
-class Walker{constructor(x,y,speed){this.x=x;this.y=y;this.tx=x;this.ty=y;this.speed=speed;this.dir=1}
- go(x,y){this.tx=x;this.ty=y}
- step(dt){const dx=this.tx-this.x,dy=this.ty-this.y,d=Math.hypot(dx,dy);if(d<.02){this.x=this.tx;this.y=this.ty;return true}
+class Walker{constructor(x,y,speed){this.x=x;this.y=y;this.tx=x;this.ty=y;this.speed=speed;this.dir=1;this.path=[]}
+ go(x,y){this.tx=x;this.ty=y;this.path=(this.nav!==false&&G&&G.nav)?findPath(this.x,this.y,x,y):[[x,y]]}
+ step(dt){if(!this.path.length)return true;const [wx,wy]=this.path[0];const dx=wx-this.x,dy=wy-this.y,d=Math.hypot(dx,dy);
+  if(d<.02){this.x=wx;this.y=wy;this.path.shift();return !this.path.length}
   const s=Math.min(d,this.speed*dt);this.x+=dx/d*s;this.y+=dy/d*s;const sx=(dx-dy);if(Math.abs(sx)>.01)this.dir=sx>0?1:-1;return false}
- get moving(){return Math.hypot(this.tx-this.x,this.ty-this.y)>.02}}
+ get moving(){return this.path.length>0}}
+
+/* ---------- pathfinding: furniture is solid ---------- */
+const CS=.25;
+function buildNav(){const V=G.V,nx=Math.ceil(V.W/CS),ny=Math.ceil(V.D/CS),b=new Uint8Array(nx*ny);
+ const rects=(V.blocks||[]).map(r=>[r[0]-.12,r[1]-.12,r[2]+.12,r[3]+.12]);
+ const circ=[];G.tables.forEach(T=>{if(T.def.kind!=='party')circ.push([T.def.x,T.def.y,.62]);T.def.seats.forEach(s=>circ.push([s[0],s[1],.3]))});
+ for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const x=(i+.5)*CS,y=(j+.5)*CS;let k=x<.2||y<.2||x>V.W-.1||y>V.D-.1;
+  if(!k)for(const r of rects)if(x>r[0]&&x<r[2]&&y>r[1]&&y<r[3]){k=true;break}
+  if(!k)for(const c of circ)if((x-c[0])**2+(y-c[1])**2<c[2]*c[2]){k=true;break}
+  b[j*nx+i]=k?1:0}
+ G.nav={nx,ny,b}}
+function cellOf(x,y){const N=G.nav;return [Math.max(0,Math.min(N.nx-1,Math.floor(x/CS))),Math.max(0,Math.min(N.ny-1,Math.floor(y/CS)))]}
+function freeAt(i,j){const N=G.nav;return i>=0&&j>=0&&i<N.nx&&j<N.ny&&!N.b[j*N.nx+i]}
+function nearestFree(i,j){if(freeAt(i,j))return [i,j];for(let r=1;r<20;r++)for(let dj=-r;dj<=r;dj++)for(let di=-r;di<=r;di++){if(Math.max(Math.abs(di),Math.abs(dj))!==r)continue;if(freeAt(i+di,j+dj))return [i+di,j+dj]}return [i,j]}
+function los(x0,y0,x1,y1){const d=Math.hypot(x1-x0,y1-y0),n=Math.ceil(d/.08);for(let k=1;k<n;k++){const t=k/n;const [i,j]=cellOf(x0+(x1-x0)*t,y0+(y1-y0)*t);if(!freeAt(i,j))return false}return true}
+function findPath(x0,y0,x1,y1){const N=G.nav;let [si,sj]=nearestFree(...cellOf(x0,y0));const goalBlocked=!freeAt(...cellOf(x1,y1));let [gi,gj]=nearestFree(...cellOf(x1,y1));
+ if(los(x0,y0,x1,y1)&&!goalBlocked)return [[x1,y1]];
+ const idx=(i,j)=>j*N.nx+i,g=new Float32Array(N.nx*N.ny).fill(1e9),from=new Int32Array(N.nx*N.ny).fill(-1),closed=new Uint8Array(N.nx*N.ny);
+ const open=[idx(si,sj)];g[idx(si,sj)]=0;const h=(i,j)=>Math.hypot(i-gi,j-gj);let found=false,guard=0;
+ while(open.length&&guard++<6000){let bi=0,bf=1e9;for(let k=0;k<open.length;k++){const c=open[k],ci=c%N.nx,cj=(c/N.nx)|0,f=g[c]+h(ci,cj);if(f<bf){bf=f;bi=k}}
+  const c=open.splice(bi,1)[0];if(closed[c])continue;closed[c]=1;const ci=c%N.nx,cj=(c/N.nx)|0;if(ci===gi&&cj===gj){found=true;break}
+  for(let dj=-1;dj<=1;dj++)for(let di=-1;di<=1;di++){if(!di&&!dj)continue;const ni=ci+di,nj=cj+dj;if(!freeAt(ni,nj))continue;if(di&&dj&&(!freeAt(ci+di,cj)||!freeAt(ci,cj+dj)))continue;
+   const n=idx(ni,nj),ng=g[c]+(di&&dj?1.414:1);if(ng<g[n]){g[n]=ng;from[n]=c;open.push(n)}}}
+ if(!found)return [[x1,y1]];
+ const cells=[];for(let c=idx(gi,gj);c!==-1;c=from[c])cells.push([((c%N.nx)+.5)*CS,(((c/N.nx)|0)+.5)*CS]);cells.reverse();
+ const pts=[[x0,y0],...cells.slice(1)];if(!goalBlocked)pts[pts.length-1]=[x1,y1];
+ const out=[];let a=pts[0],k=1;while(k<pts.length){let far=k;for(let m=pts.length-1;m>k;m--)if(los(a[0],a[1],pts[m][0],pts[m][1])){far=m;break}out.push(pts[far]);a=pts[far];k=far+1}
+ if(goalBlocked)out.push([x1,y1]);return out.length?out:[[x1,y1]]}
 
 function catEnt(lk,x,y,speed,depthFn){const w=new Walker(x,y,speed);const el=mk('ent catw','<img class="ci" alt=""><div class="held"></div><div class="prog"><b></b></div>');
  w.el=el;w.ci=el.querySelector('.ci');w.heldEl=el.querySelector('.held');w.prog=el.querySelector('.prog');w.look=lk;w.pose='hold';w.mood='';w.depthFn=depthFn;w.setImg();return w}
@@ -304,6 +333,7 @@ function build(L){
   T.topZ=t.kind==='party'?40:42;
   T.hs=mk('hs');const [px,py]=P(t.x,t.y,30);const wdt=t.kind==='party'?260:190;T.hs.style.cssText+=`left:${px-wdt/2}px;top:${py-80}px;width:${wdt}px;height:150px`;
   T.hs.onclick=()=>tap({type:'table',T});return T});
+ buildNav();
  // sinks, dishwashers
  G.sinks=V.sinks.map((s,i)=>{const pr=V.sinkSvg[i];const el=img(svgURL(pr.svg),pr.w,pr.h);el.className='ent';el.style.left=pr.x+'px';el.style.top=pr.y+'px';el.style.zIndex=Z(pr.d);world.appendChild(el);
   const S_={def:s,q:0,el};S_.hs=hsBox(s.pos,()=>tap({type:'sink',S:S_}));S_.badge=badge(s.pos);return S_});
@@ -320,7 +350,7 @@ function build(L){
  G.player=catEnt(L0,V.start[0],V.start[1],2.6*(1+.12*S.upg.speed));G.player.held=[];G.player.dishes=0;G.player.q=[];G.player.cur=null;G.player.cap=has('carry3')?3:2;
  const nc=cooksFor(c);const stn=Object.values(V.stations);
  G.cooks=[];for(let k=0;k<nc;k++){const lk={...COOKLOOK[k],hat:VHAT[c.v],hatColor:'#F48FA8',neck:'apron',neckColor:['#FBD3DF','#9FD3C7','#FFE08A','#C9A0DC'][k],mouth:'w',blush:true,bell:false};
-  const hx=stn[k%stn.length].cx;const ck=catEnt(lk,hx,V.cookY,2.2,()=>.6);ck.home=hx;ck.job=null;G.cooks.push(ck)}
+  const hx=stn[k%stn.length].cx;const ck=catEnt(lk,hx,V.cookY,2.2,()=>.6);ck.nav=false;ck.home=hx;ck.job=null;G.cooks.push(ck)}
  G.busboy=has('busboy')?Object.assign(catEnt(BUSBOY,V.busboy[0],V.busboy[1],2.2),{st:'idle',dishes:0,home:V.busboy}):null;
  G.cam={x:P(V.start[0],V.start[1])[0],y:P(V.start[0],V.start[1])[1]};
  renderMenu();renderCups();renderPaws();hud();moveCam(1);
@@ -420,6 +450,8 @@ function leave(g,happy){g.state='leave';g.bub.remove();const T=g.T;T.items.forEa
  if(delivered){T.state='dirty';T.dishes=delivered;T.items.forEach(i=>i.src=U('misc','dirty'))}else{clearTable(T)}
  T.group=null;if(!happy){G.combo=0;float(T.def.x,T.def.y,140,'aww...','#cfd6e6');sfx.sad()}hud()}
 
+function blockedByGuest(w){if(!w.path.length)return false;const [wx,wy]=w.path[0];const dx=wx-w.x,dy=wy-w.y,d=Math.hypot(dx,dy)||1;
+ for(const g of G.groups)for(const m of g.members){if(!m.moving)continue;const ox=m.x-w.x,oy=m.y-w.y,od=Math.hypot(ox,oy);if(od<.55&&(ox*dx+oy*dy)/d>0.05)return true}return false}
 /* ================= loop ================= */
 function moveCam(snap){const p=G.player;const [px,py]=P(p.x,p.y,40);const k=snap?1:.08;G.cam.x+=(px-G.cam.x)*k;G.cam.y+=(py-G.cam.y)*k;
  const W=G.V.size[0],H=G.V.size[1];let tx=360-G.cam.x,ty=560-G.cam.y;tx=Math.min(0,Math.max(720-W,tx));ty=Math.min(40,Math.max(1060-H,ty));
@@ -430,7 +462,7 @@ function tick(ts){const dt=Math.min(.1,(ts-last)/1000||0);last=ts;
   // player
   if(!p.cur&&p.q.length){p.cur=p.q.shift();const s=standOf(p.cur);p.go(s[0],s[1])}
   if(p.cur){const a=p.cur;
-   if(!a.busy){if(p.step(dt)){const r=doAction(a);if(r==='busy'){a.busy=true}else p.cur=null}}
+   if(!a.busy){if(blockedByGuest(p))p.el.classList.remove('walk');else if(p.step(dt)){const r=doAction(a);if(r==='busy'){a.busy=true}else p.cur=null}}
    else if(a.type==='cook'){a.t+=dt;p.prog.firstChild.style.width=Math.min(100,a.t/a.tot*100)+'%';
     if(a.t>=a.tot){p.prog.style.display='none';p.el.classList.remove('work');if(p.held.length<p.cap&&!p.dishes)p.held.push(a.it);else{G.pickup.push(a.it);renderPickup()}renderPaws();sfx.done();p.happy();p.cur=null}}
    else if(a.type==='sink'){if(p.q.length){p.el.classList.remove('work');p.cur=null}else{a.t+=dt;const rate=1.0;
