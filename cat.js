@@ -55,7 +55,7 @@ function cat(o,pose,mood){
  s.push(p(BODY,'none',OUT,2.8));
  if(o.fluffy){[-1,1].forEach(g=>s.push(p(`M${g*60},-88 l${g*9},4 l${-g*6},6 l${g*9},5 l${-g*7},5`,fur,OUT,2.2)));s.push(p('M-14,-62 l7,8 l7,-8 l7,8 l7,-8','none',o.belly||'#FFF',3,'opacity=".9"'));}
  // face
- const eyes=mood==='happy'?'happy':o.eyes;
+ const eyes=mood==='happy'?'happy':mood==='blink'?'sleepy':o.eyes;
  [-21,21].forEach(x=>{
   if(eyes==='dot'){s.push(e(x,-98,4.6,6,EYE));s.push(e(x+1.6,-100.2,1.6,1.6,'#fff'));}
   else if(eyes==='big'||eyes==='sparkle'){const r=eyes==='big'?7.5:6.2;s.push(e(x,-98,r,r*1.15,o.eyeColor||'#6FA8DC',EYE,1.8));s.push(e(x,-97,r*.5,r*.65,EYE));s.push(e(x+2.2,-101.5,r*.38,r*.38,'#fff'));s.push(e(x-2,-94,r*.18,r*.18,'#fff'));if(eyes==='sparkle')s.push(p(`M${x+5},-108 l0,-5 M${x+2.5},-110.5 l5,0`,'none','#fff',1.6));}
